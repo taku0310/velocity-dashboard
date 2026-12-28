@@ -1,12 +1,12 @@
 import type {
   Sprint,
   Issue,
-  BurndownData,
   IssueStatus,
   IssueType,
   IssuePriority,
   WorkLog,
 } from '../types';
+import { recomputeSprint } from '../utils/sprintCalculations';
 
 const ASSIGNEES = ['田中 太郎', '佐藤 花子', '鈴木 一郎', '高橋 美咲', '渡辺 健'];
 const LABELS = ['frontend', 'backend', 'api', 'ui', 'bugfix', 'refactor', 'urgent'];
@@ -147,37 +147,6 @@ function generateIssues(
   return issues;
 }
 
-function calculateBurndown(
-  issues: Issue[],
-  plannedPoints: number,
-  startDate: Date,
-  endDate: Date,
-): BurndownData[] {
-  const dayMs = 1000 * 60 * 60 * 24;
-  const sprintDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / dayMs));
-  const idealDecrement = plannedPoints / sprintDays;
-  const burndown: BurndownData[] = [];
-
-  for (let day = 0; day <= sprintDays; day++) {
-    const checkDate = new Date(startDate);
-    checkDate.setDate(checkDate.getDate() + day);
-    const completed = issues
-      .filter(
-        (i) =>
-          i.status === 'Done' &&
-          i.completionDate &&
-          new Date(i.completionDate).getTime() <= checkDate.getTime(),
-      )
-      .reduce((s, i) => s + i.points, 0);
-    burndown.push({
-      day,
-      remaining: Math.max(0, plannedPoints - completed),
-      ideal: Math.max(0, plannedPoints - idealDecrement * day),
-    });
-  }
-  return burndown;
-}
-
 // プロジェクト共通のエピック群（複数スプリントにまたがる）
 function generateEpics(rand: () => number, projectStart: Date, projectEnd: Date): Issue[] {
   const epics: Issue[] = [];
@@ -235,26 +204,20 @@ export function generateMockSprintData(): Sprint[] {
       issues = [...epics, ...issues];
     }
 
-    const plannedPoints = issues.reduce((sum, i) => sum + i.points, 0);
-    const completedPoints = issues
-      .filter((i) => i.status === 'Done')
-      .reduce((sum, i) => sum + i.points, 0);
-    const plannedHours = issues.reduce((sum, i) => sum + i.estimatedHours, 0);
-    const actualHours = issues.reduce((sum, i) => sum + i.actualHours, 0);
-    const burndown = calculateBurndown(issues, plannedPoints, startDate, endDate);
-
-    sprints.push({
-      id: `sprint-${24 - s}`,
-      name: `Sprint ${24 - s}`,
-      startDate: startDate.toISOString(),
-      endDate: endDate.toISOString(),
-      plannedPoints,
-      completedPoints,
-      plannedHours: Math.round(plannedHours * 10) / 10,
-      actualHours: Math.round(actualHours * 10) / 10,
-      issues,
-      burndown,
-    });
+    sprints.push(
+      recomputeSprint({
+        id: `sprint-${24 - s}`,
+        name: `Sprint ${24 - s}`,
+        startDate: startDate.toISOString(),
+        endDate: endDate.toISOString(),
+        plannedPoints: 0,
+        completedPoints: 0,
+        plannedHours: 0,
+        actualHours: 0,
+        issues,
+        burndown: [],
+      }),
+    );
   }
 
   return sprints;

@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Kanban, Plus, User } from 'lucide-react';
 import type { Issue, IssueStatus } from '../types';
+import { groupByEpic } from '../utils/dataset';
 
 interface Props {
   issues: Issue[];
+  allIssues: Issue[]; // エピックを探す範囲（全スプリント、絞り込みなし）
   onIssueClick?: (issue: Issue) => void;
   onAdd?: (status: IssueStatus, epicId?: string) => void;
   onStatusChange?: (issueId: string, newStatus: IssueStatus) => void;
@@ -19,43 +21,13 @@ const COLUMNS: Array<{ status: IssueStatus; color: string; accent: string }> = [
 const DRAG_MIME = 'application/x-issue-id';
 const NO_EPIC_KEY = '__NO_EPIC__';
 
-interface EpicGroup {
-  epic: Issue | null; // null = "No Epic"
-  key: string;
-  issues: Issue[];
-}
-
-export function ProgressBoard({ issues, onIssueClick, onAdd, onStatusChange }: Props) {
+export function ProgressBoard({ issues, allIssues, onIssueClick, onAdd, onStatusChange }: Props) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ epicKey: string; status: IssueStatus } | null>(
     null,
   );
 
-  const groups = useMemo<EpicGroup[]>(() => {
-    const epics = issues.filter((i) => i.type === 'Epic');
-    const nonEpics = issues.filter((i) => i.type !== 'Epic');
-    const epicById = new Map(epics.map((e) => [e.id, e]));
-
-    const buckets = new Map<string, Issue[]>();
-    for (const e of epics) buckets.set(e.id, []);
-    buckets.set(NO_EPIC_KEY, []);
-
-    for (const issue of nonEpics) {
-      const key = issue.epicId && epicById.has(issue.epicId) ? issue.epicId : NO_EPIC_KEY;
-      buckets.get(key)!.push(issue);
-    }
-
-    const result: EpicGroup[] = epics.map((e) => ({
-      epic: e,
-      key: e.id,
-      issues: buckets.get(e.id) || [],
-    }));
-    const noEpicIssues = buckets.get(NO_EPIC_KEY) || [];
-    if (noEpicIssues.length > 0 || epics.length === 0) {
-      result.push({ epic: null, key: NO_EPIC_KEY, issues: noEpicIssues });
-    }
-    return result;
-  }, [issues]);
+  const groups = useMemo(() => groupByEpic(issues, allIssues), [issues, allIssues]);
 
   const handleDragStart = (e: React.DragEvent, issue: Issue) => {
     e.dataTransfer.setData(DRAG_MIME, issue.id);
@@ -113,12 +85,13 @@ export function ProgressBoard({ issues, onIssueClick, onAdd, onStatusChange }: P
 
       <div className="space-y-4">
         {groups.map((group) => {
+          const key = group.epic?.id ?? NO_EPIC_KEY;
           const totalPoints = group.issues.reduce((s, i) => s + i.points, 0);
           const donePoints = group.issues
             .filter((i) => i.status === 'Done')
             .reduce((s, i) => s + i.points, 0);
           return (
-            <div key={group.key} className="border border-slate-700 rounded-lg overflow-hidden">
+            <div key={key} className="border border-slate-700 rounded-lg overflow-hidden">
               <div className="bg-slate-800/60 px-4 py-2 flex items-center justify-between">
                 <div className="flex items-center gap-2 min-w-0">
                   {group.epic ? (
@@ -149,12 +122,12 @@ export function ProgressBoard({ issues, onIssueClick, onAdd, onStatusChange }: P
                   const colIssues = group.issues.filter((i) => i.status === col.status);
                   const colPoints = colIssues.reduce((s, i) => s + i.points, 0);
                   const isTarget =
-                    dropTarget?.epicKey === group.key && dropTarget?.status === col.status;
+                    dropTarget?.epicKey === key && dropTarget?.status === col.status;
                   return (
                     <div
                       key={col.status}
-                      onDragOver={(e) => handleDragOver(e, group.key, col.status)}
-                      onDragLeave={() => handleDragLeave(group.key, col.status)}
+                      onDragOver={(e) => handleDragOver(e, key, col.status)}
+                      onDragLeave={() => handleDragLeave(key, col.status)}
                       onDrop={(e) => handleDrop(e, col.status)}
                       className={`${col.color} rounded p-2 min-h-[140px] transition-all ${
                         isTarget ? 'ring-2 ring-blue-400' : ''

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, FolderTree, ListChecks } from 'lucide-react';
 import type { Issue, IssueStatus } from '../types';
+import { groupByEpic as splitByEpic } from '../utils/dataset';
 import { SortableHeader, compareValues, nextSortState } from './SortableHeader';
 
 interface Props {
   issues: Issue[];
+  allIssues: Issue[]; // エピックを探す範囲（全スプリント、絞り込みなし）
   onIssueClick?: (issue: Issue) => void;
   groupByEpic?: boolean;
 }
@@ -35,17 +37,16 @@ interface EnrichedIssue extends Issue {
   accuracy: number;
 }
 
+const enrich = (i: Issue): EnrichedIssue => ({ ...i, accuracy: accuracyValue(i) });
+
 const NO_EPIC_ID = '__NO_EPIC__';
 
-export function IssuesTable({ issues, onIssueClick, groupByEpic = false }: Props) {
+export function IssuesTable({ issues, allIssues, onIssueClick, groupByEpic = false }: Props) {
   const [sortKey, setSortKey] = useState<string | null>('id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [collapsedEpics, setCollapsedEpics] = useState<Set<string>>(new Set());
 
-  const enriched: EnrichedIssue[] = useMemo(
-    () => issues.map((i) => ({ ...i, accuracy: accuracyValue(i) })),
-    [issues],
-  );
+  const enriched = useMemo(() => issues.map(enrich), [issues]);
 
   const handleSort = (key: string) => {
     const next = nextSortState(sortKey, sortDir, key);
@@ -171,18 +172,6 @@ export function IssuesTable({ issues, onIssueClick, groupByEpic = false }: Props
 
   // エピックグループ表示
   if (groupByEpic) {
-    const epics = enriched.filter((i) => i.type === 'Epic');
-    const nonEpics = enriched.filter((i) => i.type !== 'Epic');
-
-    const groups = new Map<string, EnrichedIssue[]>();
-    for (const epic of epics) groups.set(epic.id, []);
-    groups.set(NO_EPIC_ID, []);
-
-    for (const issue of nonEpics) {
-      const key = issue.epicId && groups.has(issue.epicId) ? issue.epicId : NO_EPIC_ID;
-      groups.get(key)!.push(issue);
-    }
-
     const toggle = (id: string) => {
       setCollapsedEpics((prev) => {
         const next = new Set(prev);
@@ -193,12 +182,12 @@ export function IssuesTable({ issues, onIssueClick, groupByEpic = false }: Props
     };
 
     const renderGroup = (
-      title: string,
       titleNode: React.ReactNode,
-      list: EnrichedIssue[],
+      issuesInGroup: Issue[],
       groupId: string,
     ) => {
       const collapsed = collapsedEpics.has(groupId);
+      const list = issuesInGroup.map(enrich);
       const totalPoints = list.reduce((s, i) => s + i.points, 0);
       const donePoints = list
         .filter((i) => i.status === 'Done')
@@ -246,30 +235,27 @@ export function IssuesTable({ issues, onIssueClick, groupByEpic = false }: Props
           全課題一覧（エピック別）
         </h2>
         <div className="space-y-3">
-          {epics.map((epic) =>
+          {splitByEpic(issues, allIssues).map(({ epic, issues: inEpic }) =>
             renderGroup(
-              epic.title,
-              <>
-                <span className="px-2 py-0.5 bg-purple-700 rounded text-xs text-purple-100">
-                  EPIC
-                </span>
-                <span className="font-mono text-xs text-blue-300">{epic.id}</span>
-                <span className="text-slate-200 truncate">{epic.title}</span>
-              </>,
-              groups.get(epic.id) || [],
-              epic.id,
+              epic ? (
+                <>
+                  <span className="px-2 py-0.5 bg-purple-700 rounded text-xs text-purple-100">
+                    EPIC
+                  </span>
+                  <span className="font-mono text-xs text-blue-300">{epic.id}</span>
+                  <span className="text-slate-200 truncate">{epic.title}</span>
+                </>
+              ) : (
+                <>
+                  <span className="px-2 py-0.5 bg-slate-700 rounded text-xs text-slate-300">
+                    未分類
+                  </span>
+                  <span className="text-slate-300">エピック未割り当て</span>
+                </>
+              ),
+              inEpic,
+              epic?.id ?? NO_EPIC_ID,
             ),
-          )}
-          {renderGroup(
-            '未分類',
-            <>
-              <span className="px-2 py-0.5 bg-slate-700 rounded text-xs text-slate-300">
-                未分類
-              </span>
-              <span className="text-slate-300">エピック未割り当て</span>
-            </>,
-            groups.get(NO_EPIC_ID) || [],
-            NO_EPIC_ID,
           )}
         </div>
       </div>

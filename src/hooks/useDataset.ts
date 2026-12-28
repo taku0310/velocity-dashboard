@@ -1,199 +1,106 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Issue, Sprint } from '../types';
-import { createEmptyIssue, createEmptySprint, recomputeSprint } from '../utils/sprintCalculations';
+import { sortSprints, updateIssues, withCompletionDate } from '../utils/dataset';
+import { recomputeSprint } from '../utils/sprintCalculations';
+import { readDataset, removeDataset, writeDataset } from '../utils/storage';
+import type { SprintSource } from './useSprintData';
 
-const STORAGE_KEY = 'velocity-dashboard-dataset-v1';
-
-interface UseDatasetResult {
+interface State {
+  scope: string | null;
   sprints: Sprint[];
   hasLocalEdits: boolean;
-  addIssue: (sprintId: string, issue?: Partial<Issue>) => Issue | null;
-  updateIssue: (sprintId: string, issueId: string, updates: Partial<Issue>) => void;
-  deleteIssue: (sprintId: string, issueId: string) => void;
-  addSprint: (name?: string) => Sprint | null;
-  updateSprint: (sprintId: string, updates: Partial<Sprint>) => void;
-  deleteSprint: (sprintId: string) => void;
-  resetToSource: () => void;
-  importDataset: (sprints: Sprint[]) => void;
-  exportDataset: () => Sprint[];
 }
 
-function readLocal(): Sprint[] | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    return parsed as Sprint[];
-  } catch {
-    return null;
-  }
-}
+const EMPTY: State = { scope: null, sprints: [], hasLocalEdits: false };
 
-function writeLocal(sprints: Sprint[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sprints));
-  } catch {
-    // 容量超過などはスキップ
-  }
-}
+// 取得したデータに、画面での編集を重ねて持つ。編集は、データの持ち主ごとにブラウザへ保存する。
+export function useDataset(source: SprintSource | null) {
+  const [state, setState] = useState<State>(EMPTY);
 
-function clearLocal(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // noop
-  }
-}
-
-export function useDataset(sourceSprints: Sprint[] | null): UseDatasetResult {
-  const [sprints, setSprints] = useState<Sprint[]>([]);
-  const [hasLocalEdits, setHasLocalEdits] = useState(false);
-  const initializedRef = useRef(false);
-
-  // 初期化: ローカルに編集済みデータがあればそれを優先
   useEffect(() => {
-    if (initializedRef.current) return;
-    if (!sourceSprints) return;
-    const local = readLocal();
-    if (local && local.length > 0) {
-      setSprints(local);
-      setHasLocalEdits(true);
-    } else {
-      setSprints(sourceSprints);
-    }
-    initializedRef.current = true;
-  }, [sourceSprints]);
+    setState((prev) => {
+      if (!source) return EMPTY;
+      // 編集があるあいだは、取り直したデータで消さない
+      if (prev.scope === source.scope && prev.hasLocalEdits) return prev;
+      const saved = prev.scope === source.scope ? null : readDataset(source.scope);
+      return {
+        scope: source.scope,
+        sprints: saved ?? source.sprints,
+        hasLocalEdits: saved !== null,
+      };
+    });
+  }, [source]);
 
-  // 編集があれば自動保存
   useEffect(() => {
-    if (!initializedRef.current) return;
-    if (!hasLocalEdits) return;
-    writeLocal(sprints);
-  }, [sprints, hasLocalEdits]);
+    if (state.scope && state.hasLocalEdits) writeDataset(state.scope, state.sprints);
+  }, [state]);
 
-  const markEdited = useCallback(() => setHasLocalEdits(true), []);
-
-  const addIssue = useCallback<UseDatasetResult['addIssue']>(
-    (sprintId, partial) => {
-      let created: Issue | null = null;
-      setSprints((prev) => {
-        const updated = prev.map((s) => {
-          if (s.id !== sprintId) return s;
-          const base = createEmptyIssue(s.startDate, s.endDate);
-          const newIssue: Issue = { ...base, ...partial, id: partial?.id || base.id };
-          created = newIssue;
-          return recomputeSprint({ ...s, issues: [...s.issues, newIssue] });
-        });
-        return updated;
-      });
-      markEdited();
-      return created;
-    },
-    [markEdited],
-  );
-
-  const updateIssue = useCallback<UseDatasetResult['updateIssue']>(
-    (sprintId, issueId, updates) => {
-      setSprints((prev) =>
-        prev.map((s) => {
-          if (s.id !== sprintId) return s;
-          const issues = s.issues.map((i) => {
-            if (i.id !== issueId) return i;
-            const merged = { ...i, ...updates };
-            // Done に変わった瞬間に完了日が無ければ補完
-            if (merged.status === 'Done' && !merged.completionDate) {
-              merged.completionDate = new Date().toISOString();
-            }
-            if (merged.status !== 'Done') {
-              merged.completionDate = undefined;
-            }
-            return merged;
-          });
-          return recomputeSprint({ ...s, issues });
-        }),
-      );
-      markEdited();
-    },
-    [markEdited],
-  );
-
-  const deleteIssue = useCallback<UseDatasetResult['deleteIssue']>(
-    (sprintId, issueId) => {
-      setSprints((prev) =>
-        prev.map((s) => {
-          if (s.id !== sprintId) return s;
-          return recomputeSprint({ ...s, issues: s.issues.filter((i) => i.id !== issueId) });
-        }),
-      );
-      markEdited();
-    },
-    [markEdited],
-  );
-
-  const addSprint = useCallback<UseDatasetResult['addSprint']>(
-    (name) => {
-      const now = new Date();
-      const end = new Date(now);
-      end.setDate(end.getDate() + 14);
-      const newSprint = createEmptySprint(
-        name || `Sprint ${sprints.length + 1}`,
-        now.toISOString(),
-        end.toISOString(),
-      );
-      setSprints((prev) => [newSprint, ...prev]);
-      markEdited();
-      return newSprint;
-    },
-    [sprints.length, markEdited],
-  );
-
-  const updateSprint = useCallback<UseDatasetResult['updateSprint']>(
-    (sprintId, updates) => {
-      setSprints((prev) =>
-        prev.map((s) => {
-          if (s.id !== sprintId) return s;
-          return recomputeSprint({ ...s, ...updates });
-        }),
-      );
-      markEdited();
-    },
-    [markEdited],
-  );
-
-  const deleteSprint = useCallback<UseDatasetResult['deleteSprint']>(
-    (sprintId) => {
-      setSprints((prev) => prev.filter((s) => s.id !== sprintId));
-      markEdited();
-    },
-    [markEdited],
-  );
-
-  const resetToSource = useCallback(() => {
-    if (!sourceSprints) return;
-    clearLocal();
-    setSprints(sourceSprints);
-    setHasLocalEdits(false);
-  }, [sourceSprints]);
-
-  const importDataset = useCallback<UseDatasetResult['importDataset']>((data) => {
-    setSprints(data.map(recomputeSprint));
-    setHasLocalEdits(true);
+  const edit = useCallback((change: (sprints: Sprint[]) => Sprint[]) => {
+    setState((prev) => ({ ...prev, sprints: change(prev.sprints), hasLocalEdits: true }));
   }, []);
 
-  const exportDataset = useCallback<UseDatasetResult['exportDataset']>(() => sprints, [sprints]);
+  const addIssue = useCallback(
+    (sprintId: string, issue: Issue) =>
+      edit((sprints) =>
+        sprints.map((s) =>
+          s.id === sprintId
+            ? recomputeSprint({ ...s, issues: [...s.issues, withCompletionDate(issue, s)] })
+            : s,
+        ),
+      ),
+    [edit],
+  );
+
+  const editIssues = useCallback(
+    (updates: Map<string, Partial<Issue>>) => edit((sprints) => updateIssues(sprints, updates)),
+    [edit],
+  );
+
+  // sprintId が null なら、どのスプリントからも消す
+  const deleteIssue = useCallback(
+    (sprintId: string | null, issueId: string) =>
+      edit((sprints) =>
+        sprints.map((s) =>
+          sprintId === null || s.id === sprintId
+            ? recomputeSprint({ ...s, issues: s.issues.filter((i) => i.id !== issueId) })
+            : s,
+        ),
+      ),
+    [edit],
+  );
+
+  // 同じ ID があれば置き換え、なければ加える
+  const saveSprint = useCallback(
+    (sprint: Sprint) =>
+      edit((sprints) =>
+        sortSprints([...sprints.filter((s) => s.id !== sprint.id), recomputeSprint(sprint)]),
+      ),
+    [edit],
+  );
+
+  const deleteSprint = useCallback(
+    (sprintId: string) => edit((sprints) => sprints.filter((s) => s.id !== sprintId)),
+    [edit],
+  );
+
+  const importDataset = useCallback((sprints: Sprint[]) => edit(() => sprints), [edit]);
+
+  const resetToSource = useCallback(() => {
+    if (!source) return;
+    removeDataset(source.scope);
+    setState({ ...source, hasLocalEdits: false });
+  }, [source]);
 
   return {
-    sprints,
-    hasLocalEdits,
+    ...state,
+    // source が替わった直後は、まだ前のデータを持っている
+    ready: source !== null && state.scope === source.scope,
     addIssue,
-    updateIssue,
+    editIssues,
     deleteIssue,
-    addSprint,
-    updateSprint,
+    saveSprint,
     deleteSprint,
-    resetToSource,
     importDataset,
-    exportDataset,
+    resetToSource,
   };
 }

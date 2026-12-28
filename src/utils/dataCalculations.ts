@@ -4,6 +4,7 @@ import type {
   EstimateAccuracy,
   AssigneePerformance,
 } from '../types';
+import { isCompletedIn } from './sprintCalculations';
 
 // パーセンテージ計算（小数点以下切り捨て、ゼロ除算対応）
 function pct(numerator: number, denominator: number): number {
@@ -13,8 +14,10 @@ function pct(numerator: number, denominator: number): number {
 
 // KPI メトリクスを算出
 export function calculateKPI(sprint: Sprint): KPIMetrics {
-  const totalIssues = sprint.issues.length;
-  const completedIssues = sprint.issues.filter((i) => i.status === 'Done').length;
+  // エピックは課題をまとめるもので、件数には入れない
+  const issues = sprint.issues.filter((i) => i.type !== 'Epic');
+  const totalIssues = issues.length;
+  const completedIssues = issues.filter((i) => isCompletedIn(i, sprint)).length;
   const totalPoints = sprint.plannedPoints;
   const completedPoints = sprint.completedPoints;
   const estimatedHours = sprint.plannedHours;
@@ -83,6 +86,7 @@ export function buildAssigneePerformance(sprint: Sprint): AssigneePerformance[] 
   const byAssignee = new Map<string, AssigneePerformance>();
 
   for (const issue of sprint.issues) {
+    if (issue.type === 'Epic') continue;
     const existing = byAssignee.get(issue.assignee) ?? {
       assignee: issue.assignee,
       completedPoints: 0,
@@ -96,7 +100,7 @@ export function buildAssigneePerformance(sprint: Sprint): AssigneePerformance[] 
     existing.totalIssues += 1;
     existing.estimatedHours += issue.estimatedHours;
     existing.actualHours += issue.actualHours;
-    if (issue.status === 'Done') {
+    if (isCompletedIn(issue, sprint)) {
       existing.completedIssues += 1;
       existing.completedPoints += issue.points;
     }

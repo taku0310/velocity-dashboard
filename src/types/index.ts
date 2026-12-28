@@ -50,6 +50,8 @@ export interface Sprint {
   name: string;
   startDate: string;
   endDate: string;
+  closedAt?: string;  // 実際に閉じた日時（Jira のみ。endDate とずれることがある）
+  active?: boolean;   // Jira でまだ閉じていない（endDate を過ぎても続いている）
   plannedPoints: number;
   completedPoints: number;
   plannedHours: number;

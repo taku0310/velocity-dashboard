@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Save, Trash2, X } from 'lucide-react';
 import type { Sprint } from '../types';
+import { dayEnd, dayStart, fromInputDate, toInputDate } from '../utils/dates';
 
 interface Props {
   sprint: Sprint | null;
@@ -8,10 +9,6 @@ interface Props {
   onSave: (updates: { name: string; startDate: string; endDate: string }) => void;
   onDelete?: () => void;
   onClose: () => void;
-}
-
-function toInputDate(iso: string): string {
-  return iso.slice(0, 10);
 }
 
 export function SprintEditModal({ sprint, isNew, onSave, onDelete, onClose }: Props) {
@@ -30,12 +27,10 @@ export function SprintEditModal({ sprint, isNew, onSave, onDelete, onClose }: Pr
   if (!sprint) return null;
 
   const handleSave = () => {
-    if (!name.trim() || !startDate || !endDate) return;
-    onSave({
-      name: name.trim(),
-      startDate: new Date(startDate).toISOString(),
-      endDate: new Date(endDate).toISOString(),
-    });
+    const start = fromInputDate(startDate, dayStart, sprint.startDate);
+    const end = fromInputDate(endDate, dayEnd, sprint.endDate);
+    if (!name.trim() || !start || !end) return;
+    onSave({ name: name.trim(), startDate: start, endDate: end });
   };
 
   return (

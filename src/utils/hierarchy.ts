@@ -54,6 +54,7 @@ function sortSiblings(arr: Issue[]): Issue[] {
   });
 }
 
+// 同じ ID や輪になった親子があっても、どの課題も1回ずつ出す。
 export function buildHierarchy(issues: Issue[]): HierarchyRow[] {
   const idSet = new Set(issues.map((i) => i.id));
   const byParent = new Map<string | undefined, Issue[]>();
@@ -70,14 +71,18 @@ export function buildHierarchy(issues: Issue[]): HierarchyRow[] {
   }
 
   const rows: HierarchyRow[] = [];
-  const visit = (parentId: string | undefined, depth: number) => {
-    const children = byParent.get(parentId) || [];
-    for (const child of children) {
-      rows.push({ issue: child, depth });
-      visit(child.id, depth + 1);
+  const seen = new Set<string>();
+  const visit = (list: Issue[], depth: number) => {
+    for (const issue of list) {
+      if (seen.has(issue.id)) continue;
+      seen.add(issue.id);
+      rows.push({ issue, depth });
+      visit(byParent.get(issue.id) ?? [], depth + 1);
     }
   };
-  visit(undefined, 0);
+  visit(byParent.get(undefined) ?? [], 0);
+  // 輪になっていて、どのルートからも届かない課題
+  visit(sortSiblings(issues), 0);
   return rows;
 }
 
@@ -91,26 +96,18 @@ export function getSiblings(issues: Issue[], issueId: string): Issue[] {
   return sortSiblings(siblings);
 }
 
-// reference の上 or 下に moved を挿入したい時の新しい order 値
-export function computeReorderOrder(
+// moved を ref の上か下に入れたときの、兄弟全員の新しい order
+export function reorderSiblings(
   siblings: Issue[],
+  movedId: string,
   refId: string,
   position: 'above' | 'below',
-): number {
-  const sorted = sortSiblings(siblings);
-  const refIdx = sorted.findIndex((s) => s.id === refId);
-  if (refIdx < 0) return Date.now();
-
-  const refOrder = sorted[refIdx].order ?? refIdx;
-  if (position === 'above') {
-    const above = sorted[refIdx - 1];
-    if (!above) return refOrder - 1;
-    const aboveOrder = above.order ?? refIdx - 1;
-    return (aboveOrder + refOrder) / 2;
-  } else {
-    const below = sorted[refIdx + 1];
-    if (!below) return refOrder + 1;
-    const belowOrder = below.order ?? refIdx + 1;
-    return (refOrder + belowOrder) / 2;
-  }
+): Map<string, number> {
+  const ids = sortSiblings(siblings)
+    .map((s) => s.id)
+    .filter((id) => id !== movedId);
+  const ref = ids.indexOf(refId);
+  if (ref < 0) return new Map();
+  ids.splice(position === 'above' ? ref : ref + 1, 0, movedId);
+  return new Map(ids.map((id, i) => [id, i]));
 }

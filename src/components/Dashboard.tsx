@@ -36,8 +36,17 @@ import {
   buildVelocityData,
   calculateKPI,
 } from '../utils/dataCalculations';
-import { computeReorderOrder, getSiblings } from '../utils/hierarchy';
+import { toCsv } from '../utils/csv';
+import { defaultSprintId, parseDataset, uniqueIssues } from '../utils/dataset';
+import { toInputDate } from '../utils/dates';
+import { getSiblings, reorderSiblings } from '../utils/hierarchy';
 import { downloadMarkdown, generateMarkdownReport } from '../utils/markdownExport';
+import {
+  createEmptyIssue,
+  createEmptySprint,
+  isCompletedSprint,
+  recomputeSprint,
+} from '../utils/sprintCalculations';
 
 type TabId = 'summary' | 'progress' | 'gantt' | 'issues' | 'reports';
 
@@ -52,11 +61,10 @@ const TABS: TabItem[] = [
 interface Props {
   sprints: Sprint[];
   hasLocalEdits: boolean;
-  onAddIssue: (sprintId: string, issue?: Partial<Issue>) => Issue | null;
-  onUpdateIssue: (sprintId: string, issueId: string, updates: Partial<Issue>) => void;
-  onDeleteIssue: (sprintId: string, issueId: string) => void;
-  onAddSprint: () => Sprint | null;
-  onUpdateSprint: (sprintId: string, updates: Partial<Sprint>) => void;
+  onAddIssue: (sprintId: string, issue: Issue) => void;
+  onEditIssues: (updates: Map<string, Partial<Issue>>) => void;
+  onDeleteIssue: (sprintId: string | null, issueId: string) => void;
+  onSaveSprint: (sprint: Sprint) => void;
   onDeleteSprint: (sprintId: string) => void;
   onResetToSource: () => void;
   onImportDataset: (sprints: Sprint[]) => void;
@@ -78,9 +86,7 @@ function downloadJson(data: unknown, filename: string) {
 }
 
 function downloadCsv(rows: string[][], filename: string) {
-  const csv = rows
-    .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-    .join('\n');
+  const csv = toCsv(rows);
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -92,8 +98,11 @@ function downloadCsv(rows: string[][], filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function isCompletedSprint(s: Sprint): boolean {
-  return new Date(s.endDate).getTime() < Date.now();
+// 開いている課題。sprintId は開いた場所のスプリントで、全スプリントの一覧から開いたときは null
+interface EditingIssue {
+  issue: Issue;
+  isNew: boolean;
+  sprintId: string | null;
 }
 
 export function Dashboard(props: Props) {
@@ -101,10 +110,9 @@ export function Dashboard(props: Props) {
     sprints,
     hasLocalEdits,
     onAddIssue,
-    onUpdateIssue,
+    onEditIssues,
     onDeleteIssue,
-    onAddSprint,
-    onUpdateSprint,
+    onSaveSprint,
     onDeleteSprint,
     onResetToSource,
     onImportDataset,
@@ -113,18 +121,12 @@ export function Dashboard(props: Props) {
     warning,
   } = props;
 
-  // 未完了スプリントを優先して初期選択
-  const defaultSprintId = useMemo(() => {
-    const active = sprints.find((s) => !isCompletedSprint(s));
-    return (active || sprints[0])?.id;
-  }, [sprints]);
-
-  const [selectedSprintId, setSelectedSprintId] = useState(defaultSprintId);
+  const [selectedSprintId, setSelectedSprintId] = useState(() => defaultSprintId(sprints));
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const stored = localStorage.getItem('activeTab') as TabId | null;
     return stored && TABS.some((t) => t.id === stored) ? stored : 'summary';
   });
-  const [editingIssue, setEditingIssue] = useState<{ issue: Issue; isNew: boolean } | null>(null);
+  const [editingIssue, setEditingIssue] = useState<EditingIssue | null>(null);
   const [editingSprint, setEditingSprint] = useState<{ sprint: Sprint; isNew: boolean } | null>(
     null,
   );
@@ -143,9 +145,9 @@ export function Dashboard(props: Props) {
 
   useEffect(() => {
     if (!sprints.find((s) => s.id === selectedSprintId)) {
-      setSelectedSprintId(defaultSprintId);
+      setSelectedSprintId(defaultSprintId(sprints));
     }
-  }, [sprints, selectedSprintId, defaultSprintId]);
+  }, [sprints, selectedSprintId]);
 
   const selectedSprint = useMemo(
     () => sprints.find((s) => s.id === selectedSprintId) || sprints[0],
@@ -181,30 +183,17 @@ export function Dashboard(props: Props) {
   );
 
   // 全スプリントの課題（Gantt と「全スプリント表示」用）
-  const allIssuesAllSprints = useMemo(() => {
-    const issues: Issue[] = [];
-    for (const s of sprints) issues.push(...s.issues);
-    return issues;
-  }, [sprints]);
+  const allIssuesAllSprints = useMemo(() => uniqueIssues(sprints), [sprints]);
 
   const filteredAllIssues = useMemo(
     () => applyFilters(allIssuesAllSprints),
     [allIssuesAllSprints, filters],
   );
 
-  // ガント用: フィルタを適用しつつスプリント構造を保つ
-  const filteredSprintsForGantt = useMemo(
-    () =>
-      sprints.map((s) => ({
-        ...s,
-        issues: applyFilters(s.issues),
-      })),
-    [sprints, filters],
-  );
-
   const filteredSprintView: Sprint | null = useMemo(() => {
     if (!selectedSprint) return null;
-    return { ...selectedSprint, issues: filteredIssues };
+    // 件数だけでなく、ポイントや時間も絞り込んだ課題で計算する
+    return recomputeSprint({ ...selectedSprint, issues: filteredIssues });
   }, [selectedSprint, filteredIssues]);
 
   const metrics = useMemo(
@@ -237,33 +226,18 @@ export function Dashboard(props: Props) {
     return Array.from(set).sort();
   }, [sprints]);
 
-  // 課題 ID → スプリント ID マップ
-  const issueToSprintId = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const s of sprints) {
-      for (const i of s.issues) map.set(i.id, s.id);
-    }
-    return map;
-  }, [sprints]);
+  const editIssue = (issueId: string, updates: Partial<Issue>) =>
+    onEditIssues(new Map([[issueId, updates]]));
 
-  // 任意の課題に対する更新（クロススプリント対応）
-  const updateAnyIssue = (issueId: string, updates: Partial<Issue>) => {
-    const sprintId = issueToSprintId.get(issueId);
-    if (sprintId) onUpdateIssue(sprintId, issueId, updates);
-  };
-
-  // ガント用: 並べ替え
+  // ガント用: 並べ替え。兄弟全員の order を振り直す
   const handleGanttReorder = (
     movedId: string,
     refId: string,
     position: 'above' | 'below',
   ) => {
-    const sprintId = issueToSprintId.get(movedId);
-    if (!sprintId) return;
-    // 兄弟一覧（同じ effective parent）に対して新しい order を計算
     const siblings = getSiblings(allIssuesAllSprints, refId);
-    const newOrder = computeReorderOrder(siblings, refId, position);
-    onUpdateIssue(sprintId, movedId, { order: newOrder });
+    const orders = reorderSiblings(siblings, movedId, refId, position);
+    onEditIssues(new Map([...orders].map(([id, order]) => [id, { order }])));
   };
 
   const handleExportMarkdown = () => {
@@ -273,7 +247,7 @@ export function Dashboard(props: Props) {
   };
 
   const handleExportJson = () => {
-    downloadJson(sprints, `dataset-${new Date().toISOString().slice(0, 10)}.json`);
+    downloadJson(sprints, `dataset-${toInputDate(new Date().toISOString())}.json`);
   };
 
   const handleExportCsv = () => {
@@ -322,8 +296,7 @@ export function Dashboard(props: Props) {
     try {
       const text = await file.text();
       const data = JSON.parse(text);
-      if (!Array.isArray(data)) throw new Error('JSON はスプリント配列である必要があります');
-      onImportDataset(data);
+      onImportDataset(parseDataset(data));
     } catch (err) {
       const msg = err instanceof Error ? err.message : '読み込みに失敗しました';
       alert(`インポート失敗: ${msg}`);
@@ -331,30 +304,35 @@ export function Dashboard(props: Props) {
     e.target.value = '';
   };
 
+  // 追加する課題とスプリントは、保存するまで下書きのまま持つ
   const openNewIssue = (status?: IssueStatus, epicId?: string) => {
     if (!selectedSprint) return;
-    const partial: Partial<Issue> = {};
-    if (status) partial.status = status;
-    if (epicId) partial.epicId = epicId;
-    const created = onAddIssue(selectedSprint.id, partial);
-    if (created) setEditingIssue({ issue: created, isNew: true });
+    const issue = createEmptyIssue(selectedSprint.startDate, selectedSprint.endDate);
+    setEditingIssue({
+      issue: { ...issue, status: status ?? issue.status, epicId },
+      isNew: true,
+      sprintId: selectedSprint.id,
+    });
   };
 
-  const handleAddSprint = () => {
-    const created = onAddSprint();
-    if (created) {
-      setSelectedSprintId(created.id);
-      setEditingSprint({ sprint: created, isNew: true });
-    }
-  };
-
-  if (!selectedSprint || !metrics || !filteredSprintView) {
-    return null;
-  }
+  const handleAddSprint = () =>
+    setEditingSprint({ sprint: createEmptySprint(`Sprint ${sprints.length + 1}`), isNew: true });
 
   const issuesForCurrentTab = issuesShowAllSprints ? filteredAllIssues : filteredIssues;
 
+  const openIssue = (issue: Issue) =>
+    setEditingIssue({ issue, isNew: false, sprintId: selectedSprint?.id ?? null });
+  const openIssueFromAll = (issue: Issue) =>
+    setEditingIssue({ issue, isNew: false, sprintId: null });
+
   const renderTab = () => {
+    if (!selectedSprint || !metrics || !filteredSprintView) {
+      return (
+        <p className="text-slate-300 text-center py-16">
+          スプリントがありません。「新規スプリント」で追加するか、JSON をインポートしてください。
+        </p>
+      );
+    }
     switch (activeTab) {
       case 'summary':
         return (
@@ -381,11 +359,10 @@ export function Dashboard(props: Props) {
             <KPICards metrics={metrics} />
             <ProgressBoard
               issues={filteredIssues}
-              onIssueClick={(issue) => setEditingIssue({ issue, isNew: false })}
+              allIssues={allIssuesAllSprints}
+              onIssueClick={openIssue}
               onAdd={(status, epicId) => openNewIssue(status, epicId)}
-              onStatusChange={(issueId, newStatus) =>
-                onUpdateIssue(selectedSprint.id, issueId, { status: newStatus })
-              }
+              onStatusChange={(issueId, newStatus) => editIssue(issueId, { status: newStatus })}
             />
             <BurndownChart data={filteredSprintView.burndown} />
           </div>
@@ -394,20 +371,18 @@ export function Dashboard(props: Props) {
       case 'gantt':
         return (
           <GanttChart
-            sprints={filteredSprintsForGantt}
-            onIssueClick={(issue) => setEditingIssue({ issue, isNew: false })}
+            sprints={sprints}
+            issues={filteredAllIssues}
+            allIssues={allIssuesAllSprints}
+            onIssueClick={openIssueFromAll}
             onSetParent={(childId, newParentId) => {
-              const sprintId = issueToSprintId.get(childId);
-              if (!sprintId) return;
-              if (!newParentId) {
-                onUpdateIssue(sprintId, childId, { parentId: undefined, epicId: undefined });
-                return;
-              }
               const parent = allIssuesAllSprints.find((i) => i.id === newParentId);
-              if (parent?.type === 'Epic') {
-                onUpdateIssue(sprintId, childId, { epicId: parent.id, parentId: undefined });
+              if (!parent) {
+                editIssue(childId, { parentId: undefined, epicId: undefined });
+              } else if (parent.type === 'Epic') {
+                editIssue(childId, { epicId: parent.id, parentId: undefined });
               } else {
-                onUpdateIssue(sprintId, childId, { parentId: newParentId });
+                editIssue(childId, { parentId: parent.id });
               }
             }}
             onReorder={handleGanttReorder}
@@ -437,7 +412,8 @@ export function Dashboard(props: Props) {
             </div>
             <IssuesTable
               issues={issuesForCurrentTab}
-              onIssueClick={(issue) => setEditingIssue({ issue, isNew: false })}
+              allIssues={allIssuesAllSprints}
+              onIssueClick={issuesShowAllSprints ? openIssueFromAll : openIssue}
               groupByEpic
             />
             <WorkLogList issues={issuesForCurrentTab} />
@@ -543,7 +519,7 @@ export function Dashboard(props: Props) {
 
         {hasLocalEdits && (
           <div className="mb-4 bg-blue-900/30 border border-blue-700 text-blue-100 px-4 py-2 rounded-lg text-xs">
-            ローカル編集が保存されています（ブラウザに永続化）
+            ローカル編集が保存されています（ブラウザに永続化）。再取得したデータは、編集を破棄すると表示されます。
           </div>
         )}
 
@@ -608,21 +584,20 @@ export function Dashboard(props: Props) {
         </footer>
       </div>
 
-      {editingIssue && selectedSprint && (
+      {editingIssue && (
         <IssueEditModal
           issue={editingIssue.issue}
           isNew={editingIssue.isNew}
           assignees={allAssignees}
           allIssues={allIssuesAllSprints}
           onSave={(updated) => {
-            const sprintId = issueToSprintId.get(editingIssue.issue.id) || selectedSprint.id;
-            onUpdateIssue(sprintId, editingIssue.issue.id, updated);
+            const { issue, isNew, sprintId } = editingIssue;
+            if (isNew && sprintId) onAddIssue(sprintId, updated);
+            else editIssue(issue.id, updated);
             setEditingIssue(null);
           }}
           onDelete={() => {
-            const sprintId =
-              issueToSprintId.get(editingIssue.issue.id) || selectedSprint.id;
-            onDeleteIssue(sprintId, editingIssue.issue.id);
+            onDeleteIssue(editingIssue.sprintId, editingIssue.issue.id);
             setEditingIssue(null);
           }}
           onClose={() => setEditingIssue(null)}
@@ -634,11 +609,17 @@ export function Dashboard(props: Props) {
           sprint={editingSprint.sprint}
           isNew={editingSprint.isNew}
           onSave={(updates) => {
-            onUpdateSprint(editingSprint.sprint.id, updates);
+            const { sprint, isNew } = editingSprint;
+            // 終了日を変えたら、Jira で閉じた日時でなく、その日付で集計する
+            const closedAt = updates.endDate === sprint.endDate ? sprint.closedAt : undefined;
+            onSaveSprint({ ...sprint, ...updates, closedAt });
+            if (isNew) setSelectedSprintId(sprint.id);
             setEditingSprint(null);
           }}
           onDelete={() => {
-            onDeleteSprint(editingSprint.sprint.id);
+            const { id, name, issues } = editingSprint.sprint;
+            if (!window.confirm(`${name}と、その課題${issues.length}件を消します。よろしいですか？`)) return;
+            onDeleteSprint(id);
             setEditingSprint(null);
           }}
           onClose={() => setEditingSprint(null)}

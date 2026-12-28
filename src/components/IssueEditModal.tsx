@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Save, Trash2, X } from 'lucide-react';
 import type { Issue, IssuePriority, IssueStatus, IssueType } from '../types';
+import { dayEnd, dayStart, fromInputDate, toInputDate } from '../utils/dates';
 import { canSetParent } from '../utils/hierarchy';
 
 interface Props {
@@ -14,21 +15,11 @@ interface Props {
 }
 
 const STATUSES: IssueStatus[] = ['To Do', 'In Progress', 'Review', 'Done'];
-const TYPES: IssueType[] = ['Feature', 'Bug', 'Improvement', 'Task'];
+const TYPES: IssueType[] = ['Epic', 'Feature', 'Bug', 'Improvement', 'Task'];
 const PRIORITIES: IssuePriority[] = ['Low', 'Medium', 'High', 'Critical'];
 
 const NEW_ASSIGNEE_VALUE = '__NEW__';
 const UNASSIGNED_VALUE = '';
-
-function toInputDate(iso?: string): string {
-  if (!iso) return '';
-  return iso.slice(0, 10);
-}
-
-function fromInputDate(date: string): string | undefined {
-  if (!date) return undefined;
-  return new Date(date).toISOString();
-}
 
 // 数値文字列を受け付けるバリデーション
 function parseNonNegativeNumber(value: string): number | null {
@@ -88,7 +79,9 @@ export function IssueEditModal({
     setParentId(issue.parentId || '');
     setEpicId(issue.epicId || '');
     setError(null);
-  }, [issue, assignees]);
+    // 入力の途中で担当者の一覧が替わっても、入力を消さない
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issue]);
 
   if (!issue) return null;
 
@@ -99,8 +92,9 @@ export function IssueEditModal({
     return canSetParent(allIssues, issue.id, i.id);
   });
   // エピック候補: type === 'Epic' のもの。Epic 同士は紐付けない
-  const epicCandidates =
-    issue.type === 'Epic' ? [] : allIssues.filter((i) => i.type === 'Epic' && i.id !== issue.id);
+  const epicCandidates = allIssues.filter(
+    (i) => i.type === 'Epic' && i.id !== issue.id && canSetParent(allIssues, issue.id, i.id),
+  );
 
   const handleAssigneeChange = (value: string) => {
     if (value === NEW_ASSIGNEE_VALUE) {
@@ -137,10 +131,15 @@ export function IssueEditModal({
       setError('ID は必須です');
       return;
     }
+    const newId = id.trim();
+    if ((isNew || newId !== issue.id) && allIssues.some((i) => i.id === newId)) {
+      setError(`ID「${newId}」はすでに使われています`);
+      return;
+    }
 
     onSave({
       ...issue,
-      id: id.trim(),
+      id: newId,
       title: title.trim(),
       status,
       assignee: assignee.trim(),
@@ -149,14 +148,14 @@ export function IssueEditModal({
       actualHours: act,
       type,
       priority,
-      startDate: fromInputDate(startDate),
-      dueDate: fromInputDate(dueDate),
+      startDate: fromInputDate(startDate, dayStart, issue.startDate),
+      dueDate: fromInputDate(dueDate, dayEnd, issue.dueDate),
       labels: labelsStr
         .split(',')
         .map((l) => l.trim())
         .filter(Boolean),
       parentId: parentId || undefined,
-      epicId: issue.type === 'Epic' ? undefined : epicId || undefined,
+      epicId: type === 'Epic' ? undefined : epicId || undefined,
     });
   };
 
@@ -341,7 +340,7 @@ export function IssueEditModal({
             </div>
           </div>
 
-          {issue.type !== 'Epic' && (
+          {type !== 'Epic' && (
             <div>
               <label className="block text-sm text-slate-300 mb-1">エピック</label>
               <select

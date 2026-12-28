@@ -1,4 +1,5 @@
 import type { Sprint, KPIMetrics, AssigneePerformance } from '../types';
+import { isCompletedIn } from './sprintCalculations';
 
 // Markdown レポートを生成
 export function generateMarkdownReport(
@@ -6,7 +7,7 @@ export function generateMarkdownReport(
   metrics: KPIMetrics,
   assignees: AssigneePerformance[],
 ): string {
-  const done = sprint.issues.filter((i) => i.status === 'Done');
+  const done = sprint.issues.filter((i) => isCompletedIn(i, sprint));
   const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('ja-JP');
 
   const accuracyLines = done

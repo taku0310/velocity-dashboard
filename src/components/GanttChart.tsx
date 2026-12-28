@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Bug, CalendarDays, ChevronRight, FileText, Home, Sparkles, Wrench } from 'lucide-react';
 import type { Issue, IssueStatus, IssueType, Sprint } from '../types';
-import { buildHierarchy, canSetParent, effectiveParentId, getSiblings } from '../utils/hierarchy';
+import { buildHierarchy, canSetParent, effectiveParentId } from '../utils/hierarchy';
 
 interface Props {
-  sprints: Sprint[];
+  sprints: Sprint[]; // 期間を決める
+  issues: Issue[]; // 表示する課題
+  allIssues: Issue[]; // 親子の判定に使う、絞り込み前の全課題
   onIssueClick?: (issue: Issue) => void;
   // 親変更: childId, newParentId（undefined でルート化）
   onSetParent?: (childId: string, newParentId: string | undefined) => void;
@@ -42,10 +44,9 @@ function clampDate(d: Date, min: Date, max: Date): Date {
 
 type DropMode = 'above' | 'below' | 'child';
 
-export function GanttChart({ sprints, onIssueClick, onSetParent, onReorder }: Props) {
+export function GanttChart({ sprints, issues, allIssues, onIssueClick, onSetParent, onReorder }: Props) {
   // 全スプリントの範囲をプロジェクト全体として算出
-  const { start, end, allIssues } = useMemo(() => {
-    const issues: Issue[] = [];
+  const { start, end } = useMemo(() => {
     let minStart = Number.POSITIVE_INFINITY;
     let maxEnd = Number.NEGATIVE_INFINITY;
     for (const s of sprints) {
@@ -53,7 +54,6 @@ export function GanttChart({ sprints, onIssueClick, onSetParent, onReorder }: Pr
       const se = new Date(s.endDate).getTime();
       if (ss < minStart) minStart = ss;
       if (se > maxEnd) maxEnd = se;
-      issues.push(...s.issues);
     }
     if (!Number.isFinite(minStart)) {
       const now = Date.now();
@@ -63,7 +63,6 @@ export function GanttChart({ sprints, onIssueClick, onSetParent, onReorder }: Pr
     return {
       start: new Date(minStart),
       end: new Date(maxEnd),
-      allIssues: issues,
     };
   }, [sprints]);
 
@@ -79,7 +78,7 @@ export function GanttChart({ sprints, onIssueClick, onSetParent, onReorder }: Pr
   const [rootHovered, setRootHovered] = useState(false);
 
   // 階層順
-  const hierarchyRows = useMemo(() => buildHierarchy(allIssues), [allIssues]);
+  const hierarchyRows = useMemo(() => buildHierarchy(issues), [issues]);
 
   const rows = useMemo(() => {
     return hierarchyRows.map(({ issue, depth }) => {

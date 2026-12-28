@@ -1,68 +1,82 @@
 import type { BurndownData, Issue, Sprint } from '../types';
+import { dayEnd, dayStart } from './dates';
 
-// バーンダウンを再計算
-export function calculateBurndown(
-  issues: Issue[],
-  plannedPoints: number,
-  startDate: Date,
-  endDate: Date,
-): BurndownData[] {
+// スプリントの実績に数える、完了日の上限
+export function completionLimit(sprint: Sprint): number {
+  if (sprint.active) return Number.POSITIVE_INFINITY;
+  return new Date(sprint.closedAt ?? sprint.endDate).getTime();
+}
+
+export function isCompletedSprint(sprint: Sprint, now = new Date()): boolean {
+  return completionLimit(sprint) <= now.getTime();
+}
+
+// このスプリントの実績として数える課題か。持ち越した課題は、完了したスプリントでだけ数える。
+// 完了日が分からない Done は、数える。
+export function isCompletedIn(issue: Issue, sprint: Sprint): boolean {
+  if (issue.status !== 'Done') return false;
+  if (!issue.completionDate) return true;
+  const at = new Date(issue.completionDate).getTime();
+  return at >= dayStart(new Date(sprint.startDate)).getTime() && at <= completionLimit(sprint);
+}
+
+function calculateBurndown(sprint: Sprint, plannedPoints: number): BurndownData[] {
   const dayMs = 1000 * 60 * 60 * 24;
-  const sprintDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / dayMs));
-  const idealDecrement = plannedPoints / sprintDays;
+  const start = new Date(sprint.startDate);
+  const sprintDays = Math.max(
+    1,
+    Math.ceil((new Date(sprint.endDate).getTime() - start.getTime()) / dayMs),
+  );
+  const completed = sprint.issues.filter((i) => isCompletedIn(i, sprint));
   const burndown: BurndownData[] = [];
 
   for (let day = 0; day <= sprintDays; day++) {
-    const checkDate = new Date(startDate);
+    const checkDate = new Date(start);
     checkDate.setDate(checkDate.getDate() + day);
-    const completed = issues
+    // 最終日の点は、予定日を過ぎてから終わった分も含めて、実績と同じ値にする。
+    const points = completed
       .filter(
         (i) =>
-          i.status === 'Done' &&
-          i.completionDate &&
-          new Date(i.completionDate).getTime() <= checkDate.getTime(),
+          day === sprintDays ||
+          (i.completionDate && new Date(i.completionDate).getTime() <= checkDate.getTime()),
       )
       .reduce((s, i) => s + i.points, 0);
     burndown.push({
       day,
-      remaining: Math.max(0, plannedPoints - completed),
-      ideal: Math.max(0, plannedPoints - idealDecrement * day),
+      remaining: Math.max(0, plannedPoints - points),
+      ideal: Math.max(0, plannedPoints - (plannedPoints / sprintDays) * day),
     });
   }
   return burndown;
 }
 
-// スプリント内の課題変更に応じて集計値とバーンダウンを再計算
+// スプリント内の課題に応じて、集計値とバーンダウンを計算
 export function recomputeSprint(sprint: Sprint): Sprint {
   const plannedPoints = sprint.issues.reduce((s, i) => s + i.points, 0);
   const completedPoints = sprint.issues
-    .filter((i) => i.status === 'Done')
+    .filter((i) => isCompletedIn(i, sprint))
     .reduce((s, i) => s + i.points, 0);
   const plannedHours = sprint.issues.reduce((s, i) => s + i.estimatedHours, 0);
   const actualHours = sprint.issues.reduce((s, i) => s + i.actualHours, 0);
-  const burndown = calculateBurndown(
-    sprint.issues,
-    plannedPoints,
-    new Date(sprint.startDate),
-    new Date(sprint.endDate),
-  );
   return {
     ...sprint,
     plannedPoints,
     completedPoints,
     plannedHours: Math.round(plannedHours * 10) / 10,
     actualHours: Math.round(actualHours * 10) / 10,
-    burndown,
+    burndown: calculateBurndown(sprint, plannedPoints),
   };
 }
 
-// 空のスプリントを生成
-export function createEmptySprint(name: string, startDate: string, endDate: string): Sprint {
+// 今日から14日間の、空のスプリントを生成
+export function createEmptySprint(name: string): Sprint {
+  const end = new Date();
+  end.setDate(end.getDate() + 13);
   const empty: Sprint = {
     id: `sprint-${Date.now()}`,
     name,
-    startDate,
-    endDate,
+    startDate: dayStart(new Date()).toISOString(),
+    endDate: dayEnd(end).toISOString(),
     plannedPoints: 0,
     completedPoints: 0,
     plannedHours: 0,

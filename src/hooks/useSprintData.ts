@@ -1,86 +1,92 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { JiraApiService } from '../services/jiraApi';
 import { generateMockSprintData } from '../services/mockDataGenerator';
-import type { DataSource, JiraCredentials, Sprint } from '../types';
+import type { JiraCredentials, Sprint } from '../types';
+import { MOCK_SCOPE, readDataset, scopeOf } from '../utils/storage';
+
+// 取得したデータと、その持ち主（モック、またはサイト・アカウント・ボード）
+export interface SprintSource {
+  scope: string;
+  sprints: Sprint[];
+}
 
 interface UseSprintDataOptions {
-  dataSource: DataSource;
+  enabled: boolean; // ログイン前は読まない
+  mock: boolean;
   credentials: JiraCredentials | null;
-  fallbackToMock?: boolean;
+  fallbackToMock: boolean;
 }
 
-interface UseSprintDataResult {
-  data: Sprint[] | null;
+interface State {
+  source: SprintSource | null;
   loading: boolean;
-  error: string | null;
-  usingFallback: boolean;
-  refetch: () => void;
+  message: string | null; // 取得の失敗や注意
 }
 
-export function useSprintData(options: UseSprintDataOptions): UseSprintDataResult {
-  const { dataSource, credentials, fallbackToMock = true } = options;
-  const [data, setData] = useState<Sprint[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [usingFallback, setUsingFallback] = useState(false);
-  const [reloadCounter, setReloadCounter] = useState(0);
+const mockSource = (): SprintSource => ({ scope: MOCK_SCOPE, sprints: generateMockSprintData() });
 
-  const refetch = useCallback(() => setReloadCounter((n) => n + 1), []);
+export function useSprintData(options: UseSprintDataOptions) {
+  const { enabled, mock, credentials, fallbackToMock } = options;
+  const [state, setState] = useState<State>({ source: null, loading: true, message: null });
+  const [reloadCounter, setReloadCounter] = useState(0);
+  const freshRef = useRef(false);
+
+  // キャッシュを使わずに取り直す
+  const refetch = useCallback(() => {
+    freshRef.current = true;
+    setReloadCounter((n) => n + 1);
+  }, []);
 
   useEffect(() => {
+    const fresh = freshRef.current;
+    freshRef.current = false;
+    if (!enabled) {
+      setState({ source: null, loading: true, message: null });
+      return;
+    }
+    if (mock || !credentials) {
+      setState({ source: mockSource(), loading: false, message: null });
+      return;
+    }
+
     let cancelled = false;
-
-    const load = async () => {
-      // 既にデータがある場合は loading フラグを立てず、バックグラウンドで差し替える
-      // （ビューの瞬断・チャートのレイアウト崩れを防ぐ）
-      const hasExistingData = data !== null;
-      if (!hasExistingData) setLoading(true);
-      setError(null);
-      setUsingFallback(false);
-
-      try {
-        if (dataSource === 'mock' || !credentials) {
-          const sprints = generateMockSprintData();
-          if (!cancelled) {
-            setData(sprints);
-            if (!credentials && dataSource === 'jira-api') {
-              setUsingFallback(true);
-              setError('認証情報がないためモックデータを使用しています');
-            }
+    const scope = scopeOf(credentials);
+    // 表示中のデータは、取り直すあいだも残す
+    setState((prev) => ({ ...prev, loading: true }));
+    new JiraApiService(credentials).fetchSprintsWithIssues({ fresh }).then(
+      ({ sprints, warning }) => {
+        if (!cancelled) setState({ source: { scope, sprints }, loading: false, message: warning });
+      },
+      (err) => {
+        if (cancelled) return;
+        const reason = err instanceof Error ? err.message : 'データの取得に失敗しました';
+        setState((prev): State => {
+          if (prev.source?.scope === scope) {
+            return { ...prev, loading: false, message: `${reason} - 前に取得したデータを表示しています` };
           }
-          return;
-        }
-
-        const api = new JiraApiService(
-          credentials.instanceUrl,
-          credentials.email,
-          credentials.token,
-        );
-        const sprints = await api.fetchSprintsWithIssues(credentials.boardId);
-        if (!cancelled) setData(sprints);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'データ取得に失敗しました';
-        if (fallbackToMock) {
-          if (!cancelled) {
-            setData(generateMockSprintData());
-            setUsingFallback(true);
-            setError(`${message} - モックデータで継続表示しています`);
+          const saved = readDataset(scope);
+          if (saved) {
+            return {
+              source: { scope, sprints: saved },
+              loading: false,
+              message: `${reason} - 保存した編集を表示しています`,
+            };
           }
-        } else if (!cancelled) {
-          setError(message);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    load();
+          if (fallbackToMock) {
+            return {
+              source: mockSource(),
+              loading: false,
+              message: `${reason} - モックデータで継続表示しています`,
+            };
+          }
+          return { source: null, loading: false, message: reason };
+        });
+      },
+    );
     return () => {
       cancelled = true;
     };
-    // data は依存に含めない（再ロードを引き起こすため）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, credentials, fallbackToMock, reloadCounter]);
+  }, [enabled, mock, credentials, fallbackToMock, reloadCounter]);
 
-  return { data, loading, error, usingFallback, refetch };
+  return { ...state, refetch };
 }

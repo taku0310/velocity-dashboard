@@ -6,70 +6,79 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useJiraAuth } from './hooks/useJiraAuth';
 import { useSprintData } from './hooks/useSprintData';
 import { useDataset } from './hooks/useDataset';
-import type { DataSource } from './types';
+import { clearCache, removeDataset, scopeOf } from './utils/storage';
 
-const envDataSource =
-  (import.meta.env.VITE_DATA_SOURCE as DataSource | undefined) || 'jira-api';
+const envMock = import.meta.env.VITE_DATA_SOURCE === 'mock';
 const useMockFallback = import.meta.env.VITE_USE_MOCK_FALLBACK !== 'false';
 
 export default function App() {
   const auth = useJiraAuth();
   const [mockMode, setMockMode] = useState(false);
-  const effectiveDataSource: DataSource = mockMode ? 'mock' : envDataSource;
+  const signedIn = mockMode || auth.credentials !== null;
 
-  const sprintState = useSprintData({
-    dataSource: effectiveDataSource,
-    credentials: auth.isAuthenticated ? auth.credentials : null,
+  const data = useSprintData({
+    enabled: signedIn,
+    mock: mockMode || envMock,
+    credentials: auth.credentials,
     fallbackToMock: useMockFallback,
   });
+  const dataset = useDataset(data.source);
 
-  const dataset = useDataset(sprintState.data);
+  // 次に使う人に見せないように、取得したデータと編集も消す
+  const logout = () => {
+    if (
+      dataset.hasLocalEdits &&
+      !window.confirm('ログアウトすると、このブラウザに保存した編集も消えます。よろしいですか？')
+    ) {
+      return;
+    }
+    clearCache();
+    if (auth.credentials) removeDataset(scopeOf(auth.credentials));
+    if (dataset.scope) removeDataset(dataset.scope);
+    setMockMode(false);
+    auth.logout();
+  };
 
-  if (!auth.isAuthenticated) {
+  if (!signedIn) {
     return (
       <LoginForm
         onLogin={auth.authenticate}
-        onMockMode={() => {
-          setMockMode(true);
-          auth.enterMockMode();
-        }}
+        onMockMode={() => setMockMode(true)}
         loading={auth.loading}
         error={auth.error}
       />
     );
   }
 
-  if (sprintState.loading && dataset.sprints.length === 0) {
-    return <LoadingSpinner message="スプリントデータを取得中…" />;
-  }
-
-  if (dataset.sprints.length === 0) {
+  if (!data.source && !data.loading) {
     return (
       <ErrorBoundary
-        error={sprintState.error || 'スプリントデータが見つかりません'}
-        retry={sprintState.refetch}
+        error={data.message ?? 'スプリントデータが見つかりません'}
+        retry={data.refetch}
+        onLogout={logout}
       />
     );
   }
 
+  if (!dataset.ready) {
+    return <LoadingSpinner message="スプリントデータを取得中…" />;
+  }
+
   return (
     <Dashboard
+      key={dataset.scope}
       sprints={dataset.sprints}
       hasLocalEdits={dataset.hasLocalEdits}
       onAddIssue={dataset.addIssue}
-      onUpdateIssue={dataset.updateIssue}
+      onEditIssues={dataset.editIssues}
       onDeleteIssue={dataset.deleteIssue}
-      onAddSprint={dataset.addSprint}
-      onUpdateSprint={dataset.updateSprint}
+      onSaveSprint={dataset.saveSprint}
       onDeleteSprint={dataset.deleteSprint}
       onResetToSource={dataset.resetToSource}
       onImportDataset={dataset.importDataset}
-      onLogout={() => {
-        setMockMode(false);
-        auth.logout();
-      }}
-      onRefresh={sprintState.refetch}
-      warning={sprintState.usingFallback ? sprintState.error : null}
+      onLogout={logout}
+      onRefresh={data.refetch}
+      warning={data.message}
     />
   );
 }
