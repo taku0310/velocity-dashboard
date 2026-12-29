@@ -1,84 +1,67 @@
-# Velocity Dashboard
+# プラン差分ダッシュボード
 
-Jira スプリント実績分析ダッシュボード。React + TypeScript + Vite + Tailwind CSS + Recharts で構築。
+superpowers で作った**設計書・実装プラン・実装**の食い違い（差分）を、根拠の行つきで一覧にする、手元で動かす画面です。
 
-## 主な機能
+しくみは2段です。
 
-### 上司向け
-- **Story Points 達成率**
-- **Velocity 推移**（過去6スプリント）
-- **見積もり精度**
-- **担当者別パフォーマンス**
-- **スプリント結果サマリー**（自動生成）
+1. Claude Code が差分を確かめ、対象のリポジトリの `docs/superpowers/drift/` に記録する
+2. 画面が、GitHub からその記録を読んで出す
 
-### チーム向け
-- **バーンダウングラフ**
-- **見積もり精度の散布図**
-- **全課題一覧**（検索・ステータスフィルタ）
-- **ワークログ詳細**
+## 画面を開く
 
-### 共通
-- ビューモード切り替え（上司向け / チーム向け）
-- スプリント選択
-- Markdown レポートのエクスポート
-- Jira API 失敗時のモックデータフォールバック
-
-## セットアップ
+Node.js 20.12 以上が要ります。
 
 ```bash
 npm install
-cp .env.example .env
-# .env を編集して Jira 接続情報を設定
+```
+
+```bash
 npm run dev
 ```
 
-http://localhost:5173 を開きます。
+`http://localhost:5173` を開きます。
 
-### 環境変数
+| 表示 | 意味 |
+|---|---|
+| 差分 N件 | 確かめて見つかった食い違い。押すと、両方の行と直し方が出る |
+| 確認が古い | 確認のあとに、設計書、プラン、対象のファイルのどれかが変わった |
+| 未確認 | 使える記録がない。チェック欄の数だけを出す |
+| 差分なし | 記録があり、新しく、差分がない |
 
-| 変数 | 説明 | デフォルト |
-|------|------|-----------|
-| `VITE_DATA_SOURCE` | `jira-api` または `mock` | `jira-api` |
-| `VITE_USE_MOCK_FALLBACK` | API 失敗時にモックを使うか | `true` |
-| `VITE_JIRA_INSTANCE_URL` | Jira インスタンス URL | — |
-| `VITE_JIRA_BOARD_ID` | デフォルトボード ID | — |
+- 既定のブランチのほか、そのプランに関わるものを変えた、開いている PR も見ます。GitHub に送っていない変更は出ません。
+- 結果は5分覚えます。[再取得] を押すと読み直します。
 
-## ログイン
+## 差分を確認する
 
-ログイン画面で以下を入力します。
+velocity-dashboard と対象のリポジトリの両方を開いた Claude Code で頼みます。
 
-- Jira インスタンス URL（例: `https://your-domain.atlassian.net`）
-- Email
-- Jira API Token（[トークン生成](https://id.atlassian.com/manage-profile/security/api-tokens)）
-- ボード ID
+- 「virtual-commissioning の差分を確認して」
+- 「D2 は意図どおり。理由は…」（一覧から外し、理由を残す）
 
-Jira を持っていない場合は **「モックデータで試す」** ボタンでサンプル表示できます。
+手順は `.claude/skills/check-drift/SKILL.md` にあります。差分かどうかは Claude の判断なので、見落としも誤りもありえます。根拠の行を見て決めてください。
 
-## ビルド・デプロイ
+## 設定
+
+- **見るリポジトリ:** `repos.json` に `"所有者/リポジトリ"` を足します。
+- **非公開のリポジトリ:** `.env.example` を `.env` に写し、`GITHUB_TOKEN` に読み取りだけのトークンを入れます。トークンは手元のサーバーだけが使い、画面には渡しません。公開リポジトリだけなら要りませんが、読める回数は1時間に60回までです。
+
+設定を変えたら、`.env` のときだけ起動し直してください。
+
+## 開発
+
+```bash
+npm test
+```
 
 ```bash
 npm run build
-# → dist/ が生成される
 ```
 
-Netlify / Vercel にそのままデプロイできます。SPA としてホストしてください。
+`npm run build` は型の検査を兼ねます。画面は `/api/report` を使うので、`dist/` だけを置いても動きません（`npm run preview` は動きます）。
 
-## ディレクトリ構成
-
-```
-src/
-├── components/   # React コンポーネント
-├── hooks/        # カスタムフック（認証・データ取得）
-├── services/     # Jira API クライアント・モックデータ
-├── utils/        # KPI 計算・Markdown 生成
-├── types/        # TypeScript 型定義
-├── App.tsx
-├── main.tsx
-└── index.css
-```
-
-## セキュリティ
-
-- API Token は **セッションストレージ** に保存（タブを閉じれば破棄）
-- localStorage には API レスポンスのみキャッシュ（TTL 5分）
-- HTTPS Jira インスタンスのみ推奨
+| 場所 | 役目 |
+|---|---|
+| `.claude/skills/check-drift/` | 確認の手順、候補を集めるスクリプト |
+| `shared/` | 記録の形と検査、画面に渡す形 |
+| `server/` | GitHub の読み取り、状態の決定 |
+| `src/` | 画面 |

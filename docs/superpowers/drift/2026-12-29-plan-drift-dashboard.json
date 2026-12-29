@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "spec": "docs/superpowers/specs/2026-12-29-plan-drift-dashboard-design.md",
+  "plan": "docs/superpowers/plans/2026-12-29-plan-drift-dashboard.md",
+  "checkedAt": "2026-12-29T04:49:41Z",
+  "commit": "9cec6ffd8f94223c6b9f2a3d91f2a4e58131566d",
+  "files": [
+    ".claude/skills/check-drift",
+    "shared",
+    "server",
+    "src",
+    "scripts",
+    "tests",
+    "repos.json",
+    "vite.config.ts",
+    "package.json",
+    ".env.example",
+    "README.md"
+  ],
+  "drifts": [],
+  "unchecked": []
+}
