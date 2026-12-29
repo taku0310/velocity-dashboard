@@ -1,112 +1,67 @@
-# Velocity Dashboard
+# プラン差分ダッシュボード
 
-Jira スプリント実績分析ダッシュボード。React + TypeScript + Vite + Tailwind CSS + Recharts で構築。
+superpowers で作った**設計書・実装プラン・実装**の食い違い（差分）を、根拠の行つきで一覧にする、手元で動かす画面です。
 
-## 主な機能
+しくみは2段です。
 
-### 上司向け
-- **Story Points 達成率**
-- **Velocity 推移**（過去6スプリント）
-- **見積もり精度**
-- **担当者別パフォーマンス**
-- **スプリント結果サマリー**（自動生成）
+1. Claude Code が差分を確かめ、対象のリポジトリの `docs/superpowers/drift/` に記録する
+2. 画面が、GitHub からその記録を読んで出す
 
-### チーム向け
-- **バーンダウングラフ**
-- **見積もり精度の散布図**
-- **全課題一覧**（検索・ステータスフィルタ）
-- **ワークログ詳細**
+## 画面を開く
 
-### 共通
-- ビューモード切り替え（上司向け / チーム向け）
-- スプリント選択
-- Markdown レポートのエクスポート
-- Jira API 失敗時のモックデータフォールバック
-- 課題とスプリントの編集（ブラウザに保存。Jira には書き込みません）
-
-## セットアップ
+Node.js 20 以上が要ります。
 
 ```bash
 npm install
-cp .env.example .env
-# .env を編集して Jira 接続情報を設定
-npm run dev
 ```
-
-http://localhost:5173 を開きます。
-
-### 環境変数
-
-| 変数 | 説明 | デフォルト |
-|------|------|-----------|
-| `VITE_DATA_SOURCE` | `jira-api` または `mock` | `jira-api` |
-| `VITE_USE_MOCK_FALLBACK` | API 失敗時にモックを使うか | `true` |
-| `VITE_JIRA_INSTANCE_URL` | Jira インスタンス URL | — |
-| `VITE_JIRA_BOARD_ID` | デフォルトボード ID | — |
-| `JIRA_ALLOWED_HOSTS` | Jira の中継で `*.atlassian.net` のほかに許すホスト名（カンマ区切り） | — |
-
-## ログイン
-
-ログイン画面で以下を入力します。
-
-- Jira インスタンス URL（例: `https://your-domain.atlassian.net`）
-- Email
-- Jira API Token（[トークン生成](https://id.atlassian.com/manage-profile/security/api-tokens)）
-- ボード ID
-
-Jira を持っていない場合は **「モックデータで試す」** ボタンでサンプル表示できます。
-
-## 手元で動かす
-
-自分の PC で動かして使います。
 
 ```bash
 npm run dev
 ```
 
-ビルドしたものを動かすときは、次の2つです。
+`http://localhost:5173` を開きます。
 
-```bash
-npm run build
-```
+| 表示 | 意味 |
+|---|---|
+| 差分 N件 | 確かめて見つかった食い違い。押すと、両方の行と直し方が出る |
+| 確認が古い | 確認のあとに、設計書、プラン、対象のファイルのどれかが変わった |
+| 未確認 | 使える記録がない。チェック欄の数だけを出す |
+| 差分なし | 記録があり、新しく、差分がない |
 
-```bash
-npm run preview
-```
+- 既定のブランチのほか、そのプランに関わるものを変えた、開いている PR も見ます。GitHub に送っていない変更は出ません。
+- 結果は5分覚えます。[再取得] を押すと読み直します。
 
-ブラウザから Jira を直接呼ぶと断られるため、上のサーバーが `/api/jira` で中継します（`server/`）。中継は、読み取りだけを `*.atlassian.net` の API に渡し、内容を保存しません。独自ドメインの Jira は `JIRA_ALLOWED_HOSTS` に加えます。
+## 差分を確認する
 
-`dist/` だけを Web サーバーに置いても中継がないので、モックデータしか使えません。
+velocity-dashboard と対象のリポジトリの両方を開いた Claude Code で頼みます。
 
-## 集計の決まり
+- 「virtual-commissioning の差分を確認して」
+- 「D2 は意図どおり。理由は…」（一覧から外し、理由を残す）
 
-- 完了と数えるのは、そのスプリントの期間内（Jira で閉じた日時まで）に終わった課題だけです。持ち越した課題は、終わったスプリントで1回だけ数えます。
-- エピックは、課題の件数に入れません。
-- ポイントの項目は、ボードの見積もりの設定から決めます。見つからなければ、項目名（Story Points など）で探します。
+手順は `.claude/skills/check-drift/SKILL.md` にあります。差分かどうかは Claude の判断なので、見落としも誤りもありえます。根拠の行を見て決めてください。
 
-## テスト
+## 設定
+
+- **見るリポジトリ:** `repos.json` に `"所有者/リポジトリ"` を足します。
+- **非公開のリポジトリ:** `.env.example` を `.env` に写し、`GITHUB_TOKEN` に読み取りだけのトークンを入れます。トークンは手元のサーバーだけが使い、画面には渡しません。公開リポジトリだけなら要りませんが、読める回数は1時間に60回までです。
+
+設定を変えたら、`.env` のときだけ起動し直してください。
+
+## 開発
 
 ```bash
 npm test
 ```
 
-## ディレクトリ構成
-
-```
-src/
-├── components/   # React コンポーネント
-├── hooks/        # カスタムフック（認証・データ取得）
-├── services/     # Jira API クライアント・モックデータ
-├── utils/        # 集計・階層・日付・保存・書き出し
-├── types/        # TypeScript 型定義
-├── App.tsx
-├── main.tsx
-└── index.css
+```bash
+npm run build
 ```
 
-## セキュリティ
+`npm run build` は型の検査を兼ねます。画面は `/api/report` を使うので、`dist/` だけを置いても動きません（`npm run preview` は動きます）。
 
-- API Token は **セッションストレージ** に保存（タブを閉じれば破棄）
-- API Token は、手元の中継（`/api/jira`）を通って Jira に届きます
-- localStorage には、Jira から取得したデータのキャッシュ（5分）と画面での編集を、サイト・アカウント・ボードごとに分けて保存します。ログアウトすると消えます
-- HTTPS Jira インスタンスのみ推奨
+| 場所 | 役目 |
+|---|---|
+| `.claude/skills/check-drift/` | 確認の手順、候補を集めるスクリプト |
+| `shared/` | 記録の形と検査、画面に渡す形 |
+| `server/` | GitHub の読み取り、状態の決定 |
+| `src/` | 画面 |
