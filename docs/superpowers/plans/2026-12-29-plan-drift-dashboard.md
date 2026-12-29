@@ -39,9 +39,9 @@
 - Produces: `checkEvidence(record, readFile: (path) => string | null): string[]`。引用がその行にないものを返す
 - Produces: `npm run drift:validate -- <リポジトリ> <記録>`。終了コードは 0 が合格、1 が不合格
 
-- [ ] **Step 1:** 失敗する試験を書く: 正しい記録を通す。項目の欠け、根拠が1か所だけ、根拠の `side` が1種類だけ、番号の重複、理由のない `accepted` を断る。引用が違う行を断る
-- [ ] **Step 2:** 失敗を見てから書き、合格を見る
-- [ ] **Step 3:** コミット
+- [x] **Step 1:** 失敗する試験を書く: 正しい記録を通す。項目の欠け、根拠が1か所だけ、根拠の `side` が1種類だけ、番号の重複、理由のない `accepted` を断る。引用が違う行を断る
+- [x] **Step 2:** 失敗を見てから書き、合格を見る
+- [x] **Step 3:** コミット
 
 ### Task 2: 候補を集めるスクリプト（設計書 5.1）
 
@@ -51,9 +51,9 @@
 **Interfaces:**
 - Produces: `node collect.mjs <リポジトリ> <プラン> [--until <コミット>]` → JSON（`spec`、`base`、`commit`、`dirty`、`tasks`、`plannedUnchanged`、`changedUnplanned`、`specCommits`、`specDiff`、`missingIds`、`missingSections`、`notes`）
 
-- [ ] **Step 1:** 小さな git リポジトリを作る試験を書く: チェックの数、予定外と未変更、`{a,b}` と `**` の書き方、設計書の変更、サブモジュール、設計書のないプラン、squash、`--until`
-- [ ] **Step 2:** 失敗を見てから書き、合格を見る
-- [ ] **Step 3:** コミット
+- [x] **Step 1:** 小さな git リポジトリを作る試験を書く: チェックの数、予定外と未変更、`{a,b}` と `**` の書き方、設計書の変更、サブモジュール、設計書のないプラン、squash、`--until`
+- [x] **Step 2:** 失敗を見てから書き、合格を見る
+- [x] **Step 3:** コミット
 
 ### Task 3: GitHub の読み取り（設計書 6、7）
 
@@ -67,9 +67,9 @@
 - Produces: `buildReport(repos: string[], github: GitHub): Promise<Report>`、`GET /api/report[?fresh=1]` → `Report`
 - Produces: `sortPlans(plans)`。差分あり → 確認が古い → 未確認 → 差分なし、同じ組は新しい順
 
-- [ ] **Step 1:** GitHub の応答を差し替えた試験を書く: 4つの状態、確認が古い理由、形の合わない記録、PR の優先と、触っていない PR の無視、読めないリポジトリ、根拠のリンク（部品の中を含む）、回数の制限、トークンが応答に出ないこと
-- [ ] **Step 2:** 失敗を見てから書き、合格を見る
-- [ ] **Step 3:** コミット
+- [x] **Step 1:** GitHub の応答を差し替えた試験を書く: 4つの状態、確認が古い理由、形の合わない記録、PR の優先と、触っていない PR の無視、読めないリポジトリ、根拠のリンク（部品の中を含む）、回数の制限、トークンが応答に出ないこと
+- [x] **Step 2:** 失敗を見てから書き、合格を見る
+- [x] **Step 3:** コミット
 
 ### Task 4: 画面と、使わなくなるものの削除（設計書 6、8）
 
@@ -78,9 +78,9 @@
 - Modify: `src/App.tsx`、`src/main.tsx`、`src/index.css`、`index.html`、`tailwind.config.js`、`tests/app.test.tsx`、`tests/setup.ts`、`vitest.config.ts`、`package.json`、`package-lock.json`
 - Delete: `src/components/`（上の2つと `RenderErrorBoundary.tsx` のほか）、`src/hooks/`、`src/services/`、`src/types/`、`src/utils/`、`tests/builders.ts`、`tests/fakeJira.ts`、`tests/jiraApi.test.ts`、`tests/utils.test.ts`
 
-- [ ] **Step 1:** 画面の試験を書く: 合計、並び、根拠の開閉とリンク、確認が古い、未確認、差分なし、意図した差分、確かめていないこと、読めないリポジトリ、[再取得]、読み取りの失敗
-- [ ] **Step 2:** 失敗を見てから書き、合格を見る。`npm run build` が成功
-- [ ] **Step 3:** コミット
+- [x] **Step 1:** 画面の試験を書く: 合計、並び、根拠の開閉とリンク、確認が古い、未確認、差分なし、意図した差分、確かめていないこと、読めないリポジトリ、[再取得]、読み取りの失敗
+- [x] **Step 2:** 失敗を見てから書き、合格を見る。`npm run build` が成功
+- [x] **Step 3:** コミット
 
 ### Task 5: 確認のスキルと説明（設計書 5.2、10）
 
@@ -88,8 +88,8 @@
 - Create: `.claude/skills/check-drift/SKILL.md`
 - Modify: `README.md`
 
-- [ ] **Step 1:** 手順、差分にしないもの、`accepted` の引き継ぎ、記録の検査をスキルに書く。README を書き直す
-- [ ] **Step 2:** コミット
+- [x] **Step 1:** 手順、差分にしないもの、`accepted` の引き継ぎ、記録の検査をスキルに書く。README を書き直す
+- [x] **Step 2:** コミット
 
 ### Task 6: 実物で確かめる（設計書 9）
 
