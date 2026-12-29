@@ -1,9 +1,9 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
-import { jiraProxy } from './server/vitePlugin';
+import { reportApi } from './server/vitePlugin';
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), jiraProxy(loadEnv(mode, process.cwd(), 'JIRA_').JIRA_ALLOWED_HOSTS)],
+  plugins: [react(), reportApi(loadEnv(mode, process.cwd(), 'GITHUB_').GITHUB_TOKEN)],
   server: {
     port: 5173,
     open: false,

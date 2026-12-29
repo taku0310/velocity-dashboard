@@ -1,23 +1,32 @@
+import { readFileSync } from 'node:fs';
 import type { Connect, Plugin } from 'vite';
-import { handleJiraProxy } from './jiraProxy';
+import { createGitHub } from './github';
+import { parseRepos } from './report';
+import { createReporter } from './reporter';
 
-// npm run dev と npm run preview で、/api/jira を中継する。
-export function jiraProxy(extraHosts = ''): Plugin {
+// npm run dev と npm run preview に、GET /api/report を足す。
+export function reportApi(token = ''): Plugin {
+  const getReport = createReporter({
+    repos: () => parseRepos(readFileSync('repos.json', 'utf8')),
+    github: createGitHub({ token }),
+  });
   const middleware: Connect.NextHandleFunction = async (req, res) => {
-    const response = await handleJiraProxy(
-      new Request(`http://localhost/api/jira${(req.url ?? '').replace(/^\/(?=\?|$)/, '')}`, {
-        method: req.method,
-        headers: { Authorization: req.headers.authorization ?? '' },
-      }),
-      extraHosts,
-    );
-    res.statusCode = response.status;
-    response.headers.forEach((value, key) => res.setHeader(key, value));
-    res.end(Buffer.from(await response.arrayBuffer()));
+    const send = (status: number, body: unknown) => {
+      res.statusCode = status;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== 'GET') return send(405, { message: 'GET だけ使えます' });
+    try {
+      send(200, await getReport(new URL(req.url ?? '', 'http://localhost').searchParams.has('fresh')));
+    } catch (e) {
+      send(500, { message: (e as Error).message });
+    }
   };
   return {
-    name: 'jira-proxy',
-    configureServer: (server) => void server.middlewares.use('/api/jira', middleware),
-    configurePreviewServer: (server) => void server.middlewares.use('/api/jira', middleware),
+    name: 'report-api',
+    configureServer: (server) => void server.middlewares.use('/api/report', middleware),
+    configurePreviewServer: (server) => void server.middlewares.use('/api/report', middleware),
   };
 }
