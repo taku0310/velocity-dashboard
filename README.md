@@ -56,25 +56,27 @@ http://localhost:5173 を開きます。
 
 Jira を持っていない場合は **「モックデータで試す」** ボタンでサンプル表示できます。
 
-## ビルド・デプロイ
+## 手元で動かす
+
+自分の PC で動かして使います。
+
+```bash
+npm run dev
+```
+
+ビルドしたものを動かすときは、次の2つです。
 
 ```bash
 npm run build
-# → dist/ が生成される
 ```
 
-### 公開するとき
+```bash
+npm run preview
+```
 
-ブラウザから Jira を直接呼ぶと断られるため、画面と同じサーバーの `/api/jira` を通して読みます。
+ブラウザから Jira を直接呼ぶと断られるため、上のサーバーが `/api/jira` で中継します（`server/`）。中継は、読み取りだけを `*.atlassian.net` の API に渡し、内容を保存しません。独自ドメインの Jira は `JIRA_ALLOWED_HOSTS` に加えます。
 
-| 公開先 | 中継 |
-|--------|------|
-| `npm run dev` / `npm run preview` | `server/vitePlugin.ts`（設定は不要） |
-| Netlify | `netlify/functions/jira.ts`（設定は不要） |
-| Vercel | `api/jira.ts`（設定は不要） |
-| そのほか | `server/jiraProxy.ts` の `handleJiraProxy` を `/api/jira` で動かす。`dist/` だけを置くと、モックデータしか使えません |
-
-中継は、読み取りだけを `*.atlassian.net` の API に渡し、内容を保存しません。独自ドメインの Jira は `JIRA_ALLOWED_HOSTS` に加えます。
+`dist/` だけを Web サーバーに置いても中継がないので、モックデータしか使えません。
 
 ## 集計の決まり
 
@@ -105,6 +107,6 @@ src/
 ## セキュリティ
 
 - API Token は **セッションストレージ** に保存（タブを閉じれば破棄）
-- API Token は `/api/jira` の中継を通って Jira に届きます。中継を置くサーバーは、信頼できるものにしてください
+- API Token は、手元の中継（`/api/jira`）を通って Jira に届きます
 - localStorage には、Jira から取得したデータのキャッシュ（5分）と画面での編集を、サイト・アカウント・ボードごとに分けて保存します。ログアウトすると消えます
 - HTTPS Jira インスタンスのみ推奨

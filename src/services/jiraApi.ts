@@ -104,7 +104,7 @@ export class JiraApiService {
       throw new Error(`Jira からの取得に失敗しました（${response.status}）${reason}`);
     }
     if (!isJson) {
-      throw new Error('Jira への中継 /api/jira がありません。README の「公開するとき」を確認してください');
+      throw new Error('Jira への中継 /api/jira がありません。npm run dev か npm run preview で動かしてください');
     }
     return response.json();
   }
