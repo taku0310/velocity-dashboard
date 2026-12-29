@@ -2,8 +2,8 @@
   "version": 1,
   "spec": "docs/superpowers/specs/2026-12-29-plan-drift-dashboard-design.md",
   "plan": "docs/superpowers/plans/2026-12-29-plan-drift-dashboard.md",
-  "checkedAt": "2026-12-29T03:47:09Z",
-  "commit": "243ebe8acc2fef3bf30638aab88a6d444d153e78",
+  "checkedAt": "2026-12-29T04:49:41Z",
+  "commit": "9cec6ffd8f94223c6b9f2a3d91f2a4e58131566d",
   "files": [
     ".claude/skills/check-drift",
     "shared",
@@ -18,7 +18,5 @@
     "README.md"
   ],
   "drifts": [],
-  "unchecked": [
-    "Macでの起動"
-  ]
+  "unchecked": []
 }
