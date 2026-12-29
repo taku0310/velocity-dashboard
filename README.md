@@ -9,7 +9,7 @@ superpowers で作った**設計書・実装プラン・実装**の食い違い�
 
 ## 画面を開く
 
-Node.js 20 以上が要ります。
+Node.js 20.12 以上が要ります。
 
 ```bash
 npm install

@@ -33,14 +33,16 @@ export function DriftItem({ drift }: { drift: LinkedDrift }) {
   return (
     <details className="border-t border-rule">
       <summary className="turn flex gap-3 px-5 py-3 hover:bg-desk/60">
-        <span className="flex w-32 flex-none items-baseline gap-1.5 text-sm font-bold">
-          <span className={SIDE[pair[0]].text}>{SIDE[pair[0]].name}</span>
-          <span className="text-lg leading-none text-mark">≠</span>
-          <span className={SIDE[pair[1]].text}>{SIDE[pair[1]].name}</span>
-        </span>
-        <span className="min-w-0">
-          <span className="mr-2 text-sm text-muted">{drift.id}</span>
-          <span>{drift.title}</span>
+        <span className="flex min-w-0 flex-col gap-y-1 sm:flex-row sm:gap-x-3">
+          <span className="flex w-32 flex-none items-baseline gap-1.5 text-sm font-bold">
+            <span className={SIDE[pair[0]].text}>{SIDE[pair[0]].name}</span>
+            <span className="text-lg leading-none text-mark">≠</span>
+            <span className={SIDE[pair[1]].text}>{SIDE[pair[1]].name}</span>
+          </span>
+          <span className="min-w-0">
+            <span className="mr-2 text-sm text-muted">{drift.id}</span>
+            <span>{drift.title}</span>
+          </span>
         </span>
       </summary>
       <div className="bg-desk/60 px-5 pb-5 pt-4">

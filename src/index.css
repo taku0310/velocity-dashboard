@@ -26,7 +26,8 @@ summary::-webkit-details-marker {
 .turn::before {
   content: '';
   flex: none;
-  align-self: center;
+  align-self: flex-start;
+  margin-top: 0.6em;
   border-left: 6px solid currentColor;
   border-block: 4px solid transparent;
 }

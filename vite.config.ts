@@ -1,9 +1,10 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readToken } from './server/token';
 import { reportApi } from './server/vitePlugin';
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), reportApi(loadEnv(mode, process.cwd(), 'GITHUB_').GITHUB_TOKEN)],
+export default defineConfig({
+  plugins: [react(), reportApi(readToken('.env'))],
   server: {
     port: 5173,
     open: false,
@@ -12,4 +13,4 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist',
     sourcemap: true,
   },
-}));
+});

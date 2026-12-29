@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createGitHub } from '../server/github';
 import { createReporter } from '../server/reporter';
+import { readToken } from '../server/token';
 import { buildReport, parseRepos } from '../server/report';
 import { sortPlans, type PlanReport } from '../shared/report';
 import { fakeGitHub, sha, type FakeRepo, type Files } from './fakeGitHub';
@@ -181,4 +185,17 @@ it('差分あり、確認が古い、未確認、差分なしの順に並べ、�
   const p = (status: string, date: string) => ({ status, path: `docs/superpowers/plans/${date}-x.md`, repo: 'o/r' }) as PlanReport;
   const sorted = sortPlans([p('clean', '2026-09-01'), p('unchecked', '2026-01-01'), p('drift', '2026-01-01'), p('stale', '2026-01-01'), p('drift', '2026-02-01')]);
   expect(sorted.map((x) => x.status + x.path.slice(28, 30))).toEqual(['drift02', 'drift01', 'stale01', 'unchecked01', 'clean09']);
+});
+
+it('トークンは .env からだけ読み、シェルの GITHUB_TOKEN は使わない', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'token-'));
+  vi.stubEnv('GITHUB_TOKEN', 'from-shell');
+  try {
+    expect(readToken(join(dir, '.env'))).toBe('');
+    writeFileSync(join(dir, '.env'), '# 読み取りだけ\nGITHUB_TOKEN="from-file"\n');
+    expect(readToken(join(dir, '.env'))).toBe('from-file');
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true });
+  }
 });
